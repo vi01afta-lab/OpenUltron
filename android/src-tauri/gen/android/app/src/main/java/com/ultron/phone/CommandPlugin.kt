@@ -72,8 +72,14 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     fun lookup(invoke: Invoke) {
         val a = invoke.parseArgs(LookupArgs::class.java)
         val base = LOOKUPS[a.kind] ?: return invoke.reject("Unknown lookup")
-        val india = Locale.getDefault().country == "IN"
-        val where = if (a.kind == "news") (if (india) "&hl=en-IN&gl=IN&ceid=IN:en" else "&hl=en-US&gl=US&ceid=US:en") else ""
+        val loc = Locale.getDefault()
+        val where = if (a.kind == "news") when {
+            loc.country == "CL" -> "&hl=es-419&gl=CL&ceid=CL:es-419"
+            loc.country == "MX" -> "&hl=es-419&gl=MX&ceid=MX:es-419"
+            loc.language == "es" -> "&hl=es-419&gl=${loc.country.ifEmpty { "CL" }}&ceid=${loc.country.ifEmpty { "CL" }}:es-419"
+            loc.country == "IN" -> "&hl=en-IN&gl=IN&ceid=IN:en"
+            else -> "&hl=en-US&gl=US&ceid=US:en"
+        } else ""
         val url = if (a.kind == "news" && a.query.isBlank()) "https://news.google.com/rss?${where.drop(1)}" else base + Uri.encode(a.query.take(200)) + where
         work.execute {
             var c: HttpURLConnection? = null
