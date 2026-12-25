@@ -1,0 +1,14 @@
+{
+  "code": "es",
+  "name": "Español (Latinoamérica)",
+  "script": "",
+  "tts_voice": "es-CL-LorenzoNeural",
+  "yes": ["si", "sí", "claro", "dale", "ok", "okay", "hazlo", "confirmo", "aprobado", "adelante"],
+  "yes_and": ["si y", "sí y", "dale y", "ok y"],
+  "no": ["no", "cancelar", "cancela", "detente", "para", "olvídalo", "mejor no"],
+  "remember": ["recuerda", "acuérdate", "guarda"],
+  "forget": ["olvida", "borra", "elimina"],
+  "remind": ["recuérdame", "avísame"],
+  "latin_words": ["el", "la", "de", "que", "en", "para", "con", "por", "como", "hola", "gracias", "dime", "abre", "busca", "pon"],
+  "checked_by": "vi01afta-lab"
+}
