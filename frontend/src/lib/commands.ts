@@ -5,7 +5,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 
-export type Command = { action: string; text?: string; number?: number; hour?: number; minute?: number };
+export type Command = { action: string; text?: string; number?: number; hour?: number; minute?: number; isSpanish?: boolean };
 
 /** "7", "7:30 am", "19:05", "noon": the next time the clock shows that. */
 export function nextClock(text: string, now: Date, morning = false): Date | null {

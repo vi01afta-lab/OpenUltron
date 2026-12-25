@@ -38,6 +38,7 @@ class CommandArgs {
     var number: Int = -1
     var hour: Int = -1
     var minute: Int = -1
+    var isSpanish: Boolean = false
 }
 
 @InvokeArg
@@ -58,13 +59,13 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun run(invoke: Invoke) {
         val a = invoke.parseArgs(CommandArgs::class.java)
-        val said = try { act(a) } catch (_: ActivityNotFoundException) { if (a.action in CLOCK) "Your clock app doesn't let me set that. Please set it there yourself." else null }
-            catch (_: SecurityException) { "Your phone didn't allow that." }
+        val said = try { act(a) } catch (_: ActivityNotFoundException) { if (a.action in CLOCK) (if (a.isSpanish) "Tu aplicación de reloj no me permite configurar eso. Por favor, configúralo allí tú mismo." else "Your clock app doesn't let me set that. Please set it there yourself.") else null }
+            catch (_: SecurityException) { if (a.isSpanish) "Tu teléfono no permitió eso." else "Your phone didn't allow that." }
         val answer = { text: String? -> invoke.resolve(JSObject().apply { if (text != null) put("said", text) }) }
         val sound = when (a.action) { "play", "next", "previous" -> true; "pause" -> false; else -> null }
-        if (said == null || sound == null || said == SILENT) return answer(said)
+        if (said == null || sound == null || said == SILENT || said == SILENT_ES) return answer(said)
         // A music app may ignore the key, or none may be open: say what really happened.
-        Handler(Looper.getMainLooper()).postDelayed({ answer(if (audio.isMusicActive == sound) said else if (sound) "Nothing started playing. Open your music app first." else "It's still playing. Please pause it in its app.") }, 1500)
+        Handler(Looper.getMainLooper()).postDelayed({ answer(if (audio.isMusicActive == sound) said else if (sound) (if (a.isSpanish) "Nada comenzó a reproducirse. Abre primero tu aplicación de música." else "Nothing started playing. Open your music app first.") else (if (a.isSpanish) "Sigue reproduciéndose. Por favor, pausa en su aplicación." else "It's still playing. Please pause it in its app.")) }, 1500)
     }
 
     /** A search page or news feed for frontend/src/lib/skills.ts. Only these two addresses, and no redirects: a web page can't send Ultron anywhere. */
@@ -214,6 +215,7 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     companion object {
         private val LOOKUPS = mapOf("web" to "https://html.duckduckgo.com/html/?q=", "news" to "https://news.google.com/rss/search?q=")
         private const val SILENT = "Nothing is playing."
+        private const val SILENT_ES = "Nada está sonando."
         private val PAGES = mapOf(
             "main" to Settings.ACTION_SETTINGS, "wifi" to Settings.ACTION_WIFI_SETTINGS, "bluetooth" to Settings.ACTION_BLUETOOTH_SETTINGS,
             "display" to Settings.ACTION_DISPLAY_SETTINGS, "sound" to Settings.ACTION_SOUND_SETTINGS, "battery" to Intent.ACTION_POWER_USAGE_SUMMARY,
