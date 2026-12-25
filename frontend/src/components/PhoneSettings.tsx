@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeft, AudioLines, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, type LucideIcon } from 'lucide-react';
 import { cloudNames, errorText, openKeyPage } from '../lib/brain';
-import type { PhoneLink } from '../lib/phone';
+import { listNativeVoices, speakNative, type NativeVoice, type PhoneLink } from '../lib/phone';
 import { NOTES, type Notes } from '../lib/releaseNotes';
 import type { License } from '../lib/license';
 import type { Settings } from '../pages/UltronPage';
@@ -87,16 +87,38 @@ export function PhoneSettings(p: Props) {
   const gemma = useGemma();
   const title = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLElement>(null);
+  const [nativeVoices, setNativeVoices] = useState<NativeVoice[]>([]);
+  const [voicesError, setVoicesError] = useState('');
   useEffect(() => {
     if (body.current) body.current.scrollTop = 0;
     title.current?.focus({ preventScroll: true }); // a screen reader says where you are
   }, [page]);
+  useEffect(() => {
+    if (page !== 'voice' || p.linked) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async (retry: boolean) => {
+      try {
+        const list = await listNativeVoices(s.lang);
+        if (!active) return;
+        setNativeVoices(list);
+        setVoicesError('');
+        if (!list.length && retry) {
+          timer = setTimeout(() => { if (active) void load(false); }, 1200);
+        }
+      } catch (err) {
+        if (active) setVoicesError(errorText(err));
+      }
+    };
+    void load(true);
+    return () => { active = false; if (timer) clearTimeout(timer); };
+  }, [page, p.linked, s.lang]);
 
   const clouds = cloudNames(link);
   const version = p.updates.mine.split('-')[0];
   const found = p.updates.update?.version;
   const male = s.kokoroVoice[1] === 'm';
-  const voiceName = !p.linked || s.engine !== 'browser' ? (male ? 'Male' : 'Female') : 'Phone voice';
+  const voiceName = !p.linked ? (s.browserVoice ? s.browserVoice.replace(/-(local|network)$/, '') : (male ? 'Male' : 'Female')) : s.engine !== 'browser' ? (male ? 'Male' : 'Female') : 'Phone voice';
 
   return (
     <aside ref={body} className="jv-drawer ps" role="dialog" aria-modal="true" aria-labelledby="ps-title">
@@ -155,7 +177,7 @@ export function PhoneSettings(p: Props) {
           <>
             <label>
               Language you speak
-              <select value={s.lang} onChange={(e) => update({ lang: e.target.value as Settings['lang'] })}>
+              <select value={s.lang} onChange={(e) => { const next = e.target.value as Settings['lang']; update(next.slice(0, 2) !== s.lang.slice(0, 2) ? { lang: next, browserVoice: '' } : { lang: next }); }}>
                 {(Object.keys(LANGS) as Settings['lang'][]).map((l) => <option key={l} value={l}>{LANGS[l]}</option>)}
               </select>
             </label>
@@ -170,7 +192,33 @@ export function PhoneSettings(p: Props) {
               </label>
             )}
             {!p.linked ? (
-              <Pick name="Voice" now={male ? 'bm_george' : 'bf_emma'} from={[['bm_george', 'Male'], ['bf_emma', 'Female']]} onPick={(v) => update({ kokoroVoice: v })} />
+              <>
+                <Pick name="Voice" now={male ? 'bm_george' : 'bf_emma'} from={[['bm_george', 'Male'], ['bf_emma', 'Female']]} onPick={(v) => update({ kokoroVoice: v, browserVoice: '' })} />
+                <label>
+                  Android voice ({s.lang.slice(0, 2).toUpperCase()})
+                  <select value={s.browserVoice} onChange={(e) => update({ browserVoice: e.target.value })}>
+                    <option value="">Auto (by gender above)</option>
+                    {nativeVoices.map((v) => (
+                      <option key={v.name} value={v.name}>
+                        {v.name} · {v.lang}{v.network ? ' (online)' : ' (offline)'}{v.male === true ? ' · M' : v.male === false ? ' · F' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {voicesError && <p style={{ fontSize: 12, opacity: 0.75, margin: '4px 0 0' }}>{voicesError}</p>}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sample = s.lang.startsWith('es')
+                      ? `Hola${s.callMe ? ' ' + s.callMe : ''}, probando mi voz en español.`
+                      : `Hello${s.callMe ? ' ' + s.callMe : ''}, testing my voice.`;
+                    void speakNative(sample, s.lang, male, s.rate, s.browserVoice).catch(() => undefined);
+                  }}
+                  style={{ width: '100%', padding: '10px 14px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.08)', color: 'inherit', fontSize: 14, cursor: 'pointer' }}
+                >
+                  Test voice
+                </button>
+              </>
             ) : s.engine === 'browser' ? (
               <label>
                 Voice

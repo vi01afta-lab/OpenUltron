@@ -170,8 +170,22 @@ export async function listenOnce(lang: string): Promise<string> {
   return r?.text ?? '';
 }
 
-export async function speakNative(text: string, lang: string, male: boolean, rate: number): Promise<void> {
-  await invoke('plugin:ultronvoice|speak', { text, lang, male, rate });
+export type NativeVoice = {
+  name: string;
+  lang: string;
+  country: string;
+  network: boolean;
+  quality: number;
+  male?: boolean;
+};
+
+export async function listNativeVoices(lang: string): Promise<NativeVoice[]> {
+  const res = await invoke<{ ready: boolean; voices: NativeVoice[] }>('plugin:ultronvoice|voices', { lang });
+  return res?.voices ?? [];
+}
+
+export async function speakNative(text: string, lang: string, male: boolean, rate: number, voice = ''): Promise<void> {
+  await invoke('plugin:ultronvoice|speak', { text, lang, male, rate, voice });
 }
 
 export function stopNative(): void {

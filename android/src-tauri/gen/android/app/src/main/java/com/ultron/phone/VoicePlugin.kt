@@ -29,6 +29,7 @@ import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import java.util.Locale
+import org.json.JSONArray
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -43,6 +44,12 @@ class SpeakArgs {
     var lang: String = "en-US"
     var male: Boolean = true
     var rate: Float = 1f
+    var voice: String = ""
+}
+
+@InvokeArg
+class VoicesArgs {
+    var lang: String = ""
 }
 
 @InvokeArg
@@ -184,10 +191,35 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
         })
     }
 
+    private fun pickLocale(t: TextToSpeech, want: Locale): Locale {
+        if (t.setLanguage(want) >= TextToSpeech.LANG_AVAILABLE) return want
+        if (want.language == "es") {
+            for (tag in listOf("es-US", "es-ES")) {
+                val fb = Locale.forLanguageTag(tag)
+                if (t.setLanguage(fb) >= TextToSpeech.LANG_AVAILABLE) return fb
+            }
+        }
+        return Locale.US.also { t.language = it }
+    }
+
     /** The voice you chose in Settings. Where the phone has none, its usual one, lowered or raised. */
-    private fun choose(t: TextToSpeech, want: Locale, male: Boolean) {
+    private fun choose(t: TextToSpeech, want: Locale, male: Boolean, preferred: String = "") {
+        if (preferred.isNotBlank()) {
+            val exact = runCatching { t.voices.orEmpty().filterNotNull() }.getOrDefault(emptyList())
+                .firstOrNull {
+                    it.name == preferred &&
+                        it.name !in broken &&
+                        (!it.isNetworkConnectionRequired || System.currentTimeMillis() > onlineAgain) &&
+                        (it.isNetworkConnectionRequired || TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty())
+                }
+            if (exact != null && t.setVoice(exact) == TextToSpeech.SUCCESS) {
+                using = exact
+                t.setPitch(1f)
+                return
+            }
+        }
         // Without that language Android silently keeps the last one: English read by a Hindi voice.
-        val locale = if (t.setLanguage(want) >= TextToSpeech.LANG_AVAILABLE) want else Locale.US.also { t.language = it }
+        val locale = pickLocale(t, want)
         val key = "$locale $male"
         val voice = chosen[key] ?: find(t, locale, male)?.also { if (!it.isNetworkConnectionRequired) chosen[key] = it }
         using = voice?.takeIf { t.setVoice(it) == TextToSpeech.SUCCESS }
@@ -209,7 +241,7 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     private fun say(id: String, args: SpeakArgs) {
         val t = tts ?: return
         synchronized(speaking) {
-            choose(t, Locale.forLanguageTag(args.lang), args.male)
+            choose(t, Locale.forLanguageTag(args.lang), args.male, args.voice)
             t.setSpeechRate(args.rate.coerceIn(0.5f, 2f))
             sentences[id] = args to using
             if (t.speak(args.text, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) failed(id)
@@ -234,6 +266,48 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun iso(l: Locale) = runCatching { l.isO3Language }.getOrDefault(l.language)
     private fun land(l: Locale) = runCatching { l.isO3Country }.getOrDefault(l.country)
+
+    @Command
+    fun voices(invoke: Invoke) {
+        val args = runCatching { invoke.parseArgs(VoicesArgs::class.java) }.getOrDefault(VoicesArgs())
+        val t = tts
+        val out = JSObject()
+        val arr = JSONArray()
+        if (t == null || !ttsReady) {
+            out.put("ready", false)
+            out.put("voices", arr)
+            invoke.resolve(out)
+            return
+        }
+        val want = if (args.lang.isNotBlank()) Locale.forLanguageTag(args.lang) else null
+        val wantIso = want?.let { iso(it) }
+        val wantLand = want?.let { land(it) }
+        val all = runCatching { t.voices.orEmpty().filterNotNull() }.getOrDefault(emptyList())
+            .filter {
+                (wantIso == null || iso(it.locale) == wantIso) &&
+                    (it.isNetworkConnectionRequired || TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty())
+            }
+            .sortedWith(
+                compareByDescending<Voice> { wantLand != null && land(it.locale) == wantLand }
+                    .thenBy { it.isNetworkConnectionRequired }
+                    .thenByDescending { it.quality }
+                    .thenBy { it.name }
+            )
+        for (v in all) {
+            val item = JSObject()
+            item.put("name", v.name)
+            item.put("lang", v.locale.toLanguageTag())
+            item.put("country", land(v.locale))
+            item.put("network", v.isNetworkConnectionRequired)
+            item.put("quality", v.quality)
+            val sex = VoiceRules.isMale(v.name)
+            if (sex != null) item.put("male", sex)
+            arr.put(item)
+        }
+        out.put("ready", true)
+        out.put("voices", arr)
+        invoke.resolve(out)
+    }
 
     @Command
     fun speak(invoke: Invoke) {
